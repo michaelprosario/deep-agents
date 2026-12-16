@@ -147,6 +147,62 @@ def test_console_routes_messages_and_commands():
     assert agent.sent == ["research Acme"] and agent.resets == 1
     assert "agent> Acme makes anvils [1]." in out.getvalue()
     assert "Unknown command" in out.getvalue()
+    assert "Working…" in err.getvalue()
+
+
+def test_v2_subgraph_progress_is_redacted_and_deduplicated():
+    from account_brief.infra.agent import _ProgressTracker
+
+    tracker = _ProgressTracker()
+    task_event = {
+        "type": "updates",
+        "ns": (),
+        "data": {"model": {"messages": [{
+            "tool_calls": [{
+                "name": "task",
+                "args": {"subagent_type": "news-researcher", "description": "secret query"},
+                "id": "task-1",
+            }]
+        }]}},
+    }
+    subgraph_event = {
+        "type": "updates",
+        "ns": ("task-1",),
+        "data": {"model": {"messages": [{
+            "tool_calls": [{
+                "name": "web_search",
+                "args": {"query": "private search query"},
+                "id": "search-1",
+            }]
+        }]}},
+    }
+
+    task_lines = tracker.observe(task_event)
+    search_lines = tracker.observe(subgraph_event)
+    repeated_lines = tracker.observe(subgraph_event)
+
+    assert task_lines == ["News: research started."]
+    assert search_lines == ["News: searching public sources."]
+    assert repeated_lines == []
+    assert "secret query" not in " ".join(task_lines + search_lines)
+    assert "private search query" not in " ".join(task_lines + search_lines)
+
+
+def test_tool_result_messages_do_not_emit_generic_completion():
+    from account_brief.infra.agent import _ProgressTracker
+
+    tracker = _ProgressTracker()
+    event = {
+        "type": "updates",
+        "ns": ("tools:search-1",),
+        "data": {"model": {"messages": [{
+            "tool_call_id": "search-1",
+            "name": "web_search",
+            "content": "https://example.com",
+        }]}},
+    }
+
+    assert tracker.observe(event) == []
 
 
 def test_console_exits_on_eof():

@@ -26,6 +26,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     service = AccountBriefService(DeepAgentBriefGenerator(settings))
+    print("Working…", file=sys.stderr, flush=True)
     result = service.generate_brief(command, on_progress=lambda line: print(f"  · {line}", file=sys.stderr))
 
     for error in result.validation_errors:

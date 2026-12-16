@@ -1,0 +1,6 @@
+12/15
+- the account-brief-chat agent feels like a good start
+    - is there a way to communicate current status or thought process 
+    - the research process feels a bit longer
+    - any ideas to optimize?
+    - document in docs/accountBriefAgentImprovements.md

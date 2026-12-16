@@ -181,8 +181,14 @@ def build_tools(settings: Settings) -> dict[str, Callable[..., str]]:
         metadata = candidates[0].grounding_metadata if candidates else None
         for chunk in (metadata.grounding_chunks or []) if metadata else []:
             if chunk.web and chunk.web.uri:
-                sources.append({"title": chunk.web.title or "", "url": _resolve_redirect(chunk.web.uri)})
+                uri = chunk.web.uri
+                if not any(existing["url"] == uri for existing in sources):
+                    sources.append({"title": chunk.web.title or "", "url": uri})
         sources = sources[: settings.max_search_results]
+        sources = [
+            {"title": source["title"], "url": _resolve_redirect(source["url"])}
+            for source in sources
+        ]
         if not text and not sources:
             return "No results."
         return trim(json.dumps({"answer": text, "sources": sources}, indent=1), settings.max_tool_chars)

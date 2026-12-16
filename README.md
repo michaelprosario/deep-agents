@@ -34,8 +34,10 @@ uv run account-brief-chat
 
 Opens a text console where you converse with the same deep agent (multi-turn, remembers context), e.g.
 `Research Acme Corp (acme.com). We sell a fraud analytics platform.` then follow up with `What hiring signals did you find?`.
-Tool activity streams to stderr. Console commands: `/help`, `/new` (fresh conversation), `/quit` (or `/exit`, Ctrl-D).
+Observable tool activity streams safely to stderr; raw queries and page contents are not displayed. Console commands:
+`/help`, `/new` (fresh conversation), `/quit` (or `/exit`, Ctrl-D).
 Each conversation writes to `runs/chat-<timestamp>/<company-slug>/` (`brief.md`, `findings/*.json`).
+Proposed progress and latency improvements are in [docs/accountBriefAgentImprovements.md](docs/accountBriefAgentImprovements.md).
 
 With Docker: `docker compose run --rm account-brief-chat`
 

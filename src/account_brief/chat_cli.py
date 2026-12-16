@@ -39,6 +39,7 @@ def run_console(service: ChatService, *, input_fn=input, out=sys.stdout, err=sys
             continue
 
         try:
+            print("Working…", file=err, flush=True)
             result = service.send_message(
                 SendChatMessageCommand(line), on_progress=lambda step: print(f"  · {step}", file=err, flush=True)
             )
