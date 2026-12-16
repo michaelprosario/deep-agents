@@ -19,6 +19,7 @@ dev = [
 [project.scripts]
 account-brief = "account_brief.cli:main"
 account-brief-chat = "account_brief.chat_cli:main"
+contact-targets = "account_brief.contact_cli:main"
 
 [build-system]
 requires = ["hatchling"]

@@ -3,8 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable, Protocol
 
-from .commands import GenerateBriefCommand, SendChatMessageCommand
-from .schemas import ResearchFindings
+from .commands import GenerateBriefCommand, ResearchContactsCommand, SendChatMessageCommand
+from .schemas import ContactResearch, ResearchFindings
 
 ProgressCallback = Callable[[str], None]
 
@@ -47,3 +47,17 @@ class ChatAgent(Protocol):
     ) -> ChatReply: ...
 
     def reset(self) -> None: ...
+
+
+@dataclass
+class ContactResearchDraft:
+    research: ContactResearch
+    pages: dict[str, str]
+    search_successes: int
+    warnings: list[str] = field(default_factory=list)
+
+
+class ContactResearchProvider(Protocol):
+    def research(
+        self, command: ResearchContactsCommand, on_progress: ProgressCallback | None = None
+    ) -> ContactResearchDraft: ...

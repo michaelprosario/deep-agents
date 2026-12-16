@@ -4,6 +4,7 @@
 
 A [Deep Agents](https://github.com/langchain-ai/deepagents) app that produces a researched, cited brief on an
 account before a seller reaches out (spec: [docs/accountResearch.md](docs/accountResearch.md)).
+The separate contact-target research tool is described in [docs/contactTargetsSpec.md](docs/contactTargetsSpec.md).
 
 An orchestrator agent (Gemini Pro) plans the work, confirms the company's domain, and delegates in parallel to three
 Gemini Flash subagents (`news-researcher`, `hiring-researcher`, `tech-stack-researcher`) that return structured
@@ -37,6 +38,26 @@ Tool activity streams to stderr. Console commands: `/help`, `/new` (fresh conver
 Each conversation writes to `runs/chat-<timestamp>/<company-slug>/` (`brief.md`, `findings/*.json`).
 
 With Docker: `docker compose run --rm account-brief-chat`
+
+### Contact targets
+
+```bash
+uv run contact-targets "Acme Corp" --domain acme.com \
+  --services "Fraud analytics for payments teams"
+```
+
+The command recommends buying roles and up to five evidence-backed people. It may return fewer or none; influence
+is a hypothesis, not a confirmed buying role. Optional `--geography`, `--business-unit`, `--initiative`, and
+`--account-context <file>` provide research leads. An ambiguous account or vague services description needs
+clarification. The command writes `contact_targets.md` and `contact_targets.json` to a separate private
+`runs/contacts-*/` directory; warnings produce exit code `3`, errors exit `1`, and input/configuration errors exit `2`.
+
+Only public pages allowed by robots rules are fetched; LinkedIn pages are not fetched. Current-role checks require
+dated, quoted evidence, or an undated profile corroborated by a recent independent company/third-party source.
+Dates must appear in page text as `YYYY-MM-DD`. Automated checks do not prove a claim; review sources before outreach.
+This tool sends the request and retrieved page text to Google models; LangSmith tracing is disabled for this workflow.
+Reports contain personal data: keep them private and delete each `runs/contacts-*/` directory when no longer needed,
+and within 30 days by default. Deletion is manual; no automatic retention job is included.
 
 Each run writes to `runs/<company>-<timestamp>/`:
 
