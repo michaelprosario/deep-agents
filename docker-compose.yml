@@ -1,0 +1,21 @@
+services:
+  account-brief:
+    build: .
+    env_file: .env
+    environment:
+      RUNS_DIR: /app/runs
+    volumes:
+      - ./runs:/app/runs
+    # docker compose run --rm account-brief "Acme Corp" --domain acme.com
+
+  account-brief-chat:
+    build: .
+    entrypoint: ["uv", "run", "--no-dev", "account-brief-chat"]
+    env_file: .env
+    environment:
+      RUNS_DIR: /app/runs
+    volumes:
+      - ./runs:/app/runs
+    stdin_open: true
+    tty: true
+    # docker compose run --rm account-brief-chat
