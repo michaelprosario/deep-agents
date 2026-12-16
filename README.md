@@ -60,6 +60,8 @@ Dates must appear in page text as `YYYY-MM-DD`. Automated checks do not prove a 
 This tool sends the request and retrieved page text to Google models; LangSmith tracing is disabled for this workflow.
 Reports contain personal data: keep them private and delete each `runs/contacts-*/` directory when no longer needed,
 and within 30 days by default. Deletion is manual; no automatic retention job is included.
+The contact reasoning model retries a timed-out model call once; a repeated timeout fails without producing a report.
+`CONTACT_MODEL_TIMEOUT` controls its per-attempt timeout independently of the page and search `HTTP_TIMEOUT`.
 
 Each run writes to `runs/<company>-<timestamp>/`:
 
@@ -82,6 +84,7 @@ findings schema). Exit codes: `0` ok, `1` failed, `2` configuration error, `3` b
 | `RUNS_DIR` | `runs` | Output directory |
 | `RECURSION_LIMIT` | `150` | Agent step cap |
 | `MAX_SEARCH_RESULTS`, `MAX_PAGE_CHARS`, `MAX_TOOL_CHARS`, `HTTP_TIMEOUT` | 8 / 8000 / 6000 / 15 | Keep context and latency small |
+| `CONTACT_MODEL_TIMEOUT` | 60 | Contact reasoning model timeout in seconds per attempt; one retry on timeout |
 
 ### Layout (Clean Architecture)
 

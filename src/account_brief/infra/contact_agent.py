@@ -3,9 +3,14 @@ from __future__ import annotations
 import json
 import time
 from datetime import datetime, timezone
+
+import httpx
 from deepagents import create_deep_agent
 from google import genai
+from google.genai import errors as genai_errors
 from google.genai import types
+from langchain.agents.middleware import ModelRetryMiddleware
+from langchain_core.exceptions import ModelTimeoutError
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langsmith import tracing_context
 from pydantic import HttpUrl
@@ -19,6 +24,14 @@ from .tools import trim
 
 MAX_CALLS = 24
 MAX_SECONDS = 180
+
+
+def _is_model_timeout(exc: Exception) -> bool:
+    return (
+        isinstance(exc, (ModelTimeoutError, httpx.TimeoutException, TimeoutError))
+        or isinstance(exc, genai_errors.APIError) and exc.code in (408, 504)
+    )
+
 
 CONTACT_PROMPT = """\
 You research professional buying roles and public profiles for a seller. Today is {today}.
@@ -94,14 +107,22 @@ class ContactDeepAgentProvider:
             except Exception as exc:
                 warnings.append(f"A search request failed: {type(exc).__name__}.")
                 return "ERROR: Search provider request failed."
-            successes += 1
             candidates = response.candidates or []
             metadata = candidates[0].grounding_metadata if candidates else None
+            content = candidates[0].content if candidates else None
+            parts = content.parts or [] if content else []
+            text = "".join(part.text for part in parts if part.text is not None and not part.thought)
+            if any(part.function_call is not None for part in parts):
+                warnings.append("Search returned an unsupported function call; its results may be incomplete.")
             urls = [
                 {"title": chunk.web.title or "", "url": chunk.web.uri}
                 for chunk in (metadata.grounding_chunks or []) if chunk.web and chunk.web.uri
             ] if metadata else []
-            return trim(json.dumps({"answer": response.text or "", "sources": urls[:settings.max_search_results]}),
+            if not text and not urls:
+                warnings.append("A search request returned no usable text or sources.")
+                return "ERROR: Search returned no usable text or sources."
+            successes += 1
+            return trim(json.dumps({"answer": text, "sources": urls[:settings.max_search_results]}),
                         settings.max_tool_chars)
 
         def fetch_page(url: str) -> str:
@@ -123,9 +144,12 @@ class ContactDeepAgentProvider:
         agent = create_deep_agent(
             model=ChatGoogleGenerativeAI(
                 model=settings.orchestrator_model, google_api_key=settings.google_api_key,
-                temperature=0.2, timeout=settings.http_timeout, max_retries=0,
+                temperature=0.2, timeout=settings.contact_model_timeout, max_retries=1,
             ),
             tools=[web_search, fetch_page],
+            middleware=[
+                ModelRetryMiddleware(max_retries=1, retry_on=_is_model_timeout, on_failure="error"),
+            ],
             system_prompt=CONTACT_PROMPT.format(today=datetime.now(timezone.utc).date().isoformat()),
             response_format=ContactResearch,
         )
@@ -137,14 +161,22 @@ class ContactDeepAgentProvider:
         if on_progress:
             on_progress("Researching the account and public professional sources.")
         structured = None
-        with tracing_context(enabled=False):
-            for update in agent.stream(
-                {"messages": [{"role": "user", "content": json.dumps(request)}]},
-                config={"recursion_limit": settings.recursion_limit}, stream_mode="updates",
-            ):
-                for state in update.values():
-                    if isinstance(state, dict) and state.get("structured_response") is not None:
-                        structured = state["structured_response"]
+        try:
+            with tracing_context(enabled=False):
+                for update in agent.stream(
+                    {"messages": [{"role": "user", "content": json.dumps(request)}]},
+                    config={"recursion_limit": settings.recursion_limit}, stream_mode="updates",
+                ):
+                    for state in update.values():
+                        if isinstance(state, dict) and state.get("structured_response") is not None:
+                            structured = state["structured_response"]
+        except (genai_errors.APIError, ModelTimeoutError, httpx.TimeoutException, TimeoutError) as exc:
+            if not _is_model_timeout(exc):
+                raise
+            raise TimeoutError(
+                "The Google model timed out after retrying. Try again later or increase "
+                "CONTACT_MODEL_TIMEOUT; no contact report was created."
+            ) from exc
         if structured is None:
             raise ValueError("The agent did not return a structured research result.")
         return ContactResearchDraft(

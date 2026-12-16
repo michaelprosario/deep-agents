@@ -74,7 +74,7 @@ def _validate_report(command: ResearchContactsCommand, draft: ContactResearchDra
     if research.clarification:
         return AppResult.fail(f"Clarification needed: {research.clarification}")
     if draft.search_successes < 1:
-        return AppResult.fail("Research failed: no search provider request succeeded.")
+        return AppResult.fail("Research failed: no search request returned usable results.")
     if research.account is None:
         return AppResult.fail("Could not uniquely resolve the account; provide a domain or business unit.")
 

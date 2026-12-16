@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +20,7 @@ class Settings:
     max_page_chars: int = 8000
     max_tool_chars: int = 6000
     http_timeout: float = 15.0
+    contact_model_timeout: float = 60.0
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -27,6 +29,9 @@ class Settings:
         if not key:
             raise ValueError("GOOGLE_API_KEY is not set (add it to .env or the environment).")
         defaults = cls(google_api_key=key)
+        contact_model_timeout = float(os.getenv("CONTACT_MODEL_TIMEOUT", defaults.contact_model_timeout))
+        if not math.isfinite(contact_model_timeout) or contact_model_timeout <= 0:
+            raise ValueError("CONTACT_MODEL_TIMEOUT must be a positive number of seconds.")
         return cls(
             google_api_key=key,
             orchestrator_model=os.getenv("ORCHESTRATOR_MODEL", defaults.orchestrator_model),
@@ -38,4 +43,5 @@ class Settings:
             max_page_chars=int(os.getenv("MAX_PAGE_CHARS", defaults.max_page_chars)),
             max_tool_chars=int(os.getenv("MAX_TOOL_CHARS", defaults.max_tool_chars)),
             http_timeout=float(os.getenv("HTTP_TIMEOUT", defaults.http_timeout)),
+            contact_model_timeout=contact_model_timeout,
         )

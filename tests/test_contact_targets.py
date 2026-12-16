@@ -270,13 +270,15 @@ def test_cli_writes_private_validated_files(monkeypatch, tmp_path, capsys):
 
 
 def test_adapter_uses_fetched_pages_and_records_search_failure(monkeypatch):
+    from google.genai import types
+
     from account_brief.infra import contact_agent
     from account_brief.infra.config import Settings
 
     fixture = draft_with_targets()
-    response = SimpleNamespace(
-        text="Results", candidates=[SimpleNamespace(grounding_metadata=SimpleNamespace(grounding_chunks=[]))]
-    )
+    response = types.GenerateContentResponse(candidates=[
+        types.Candidate(content=types.Content(parts=[types.Part(text="Results")]))
+    ])
     client = SimpleNamespace(models=SimpleNamespace(generate_content=lambda **kwargs: response))
     monkeypatch.setattr(contact_agent.genai, "Client", lambda **kwargs: client)
     monkeypatch.setattr(contact_agent, "ChatGoogleGenerativeAI", lambda **kwargs: object())
@@ -309,6 +311,7 @@ def test_adapter_uses_fetched_pages_and_records_search_failure(monkeypatch):
 
 
 def test_real_agent_tool_and_structured_response_path(monkeypatch):
+    from google.genai import types
     from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
     from langchain_core.messages import AIMessage
 
@@ -333,7 +336,9 @@ def test_real_agent_tool_and_structured_response_path(monkeypatch):
     ]), disable_streaming=True)
     monkeypatch.setattr(contact_agent, "ChatGoogleGenerativeAI", lambda **kwargs: model)
     monkeypatch.setattr(contact_agent.genai, "Client", lambda **kwargs: SimpleNamespace(
-        models=SimpleNamespace(generate_content=lambda **kwargs: SimpleNamespace(text="Acme", candidates=[]))
+        models=SimpleNamespace(generate_content=lambda **kwargs: types.GenerateContentResponse(candidates=[
+            types.Candidate(content=types.Content(parts=[types.Part(text="Acme")]))
+        ]))
     ))
     monkeypatch.setattr(contact_agent, "fetch_public_page", lambda url, **kwargs: (url, "Test", fixture.pages[url]))
     result = ContactResearchService(
@@ -341,3 +346,127 @@ def test_real_agent_tool_and_structured_response_path(monkeypatch):
     ).research(COMMAND)
     assert result.success, result.messages
     assert [target.name for target in result.value.targets] == ["Person 0"]
+
+
+@pytest.mark.parametrize(("failures", "status"), [(1, 504), (2, 504), (1, 503)])
+def test_contact_model_timeout_retries_only_model_call(monkeypatch, failures, status):
+    from google.genai import types
+    from google.genai.errors import ServerError
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from langchain_core.messages import AIMessage
+
+    from account_brief.infra import contact_agent
+    from account_brief.infra.config import Settings
+
+    fixture = draft_with_targets(0)
+    calls = []
+
+    class TimeoutModel(GenericFakeChatModel):
+        remaining_failures: int
+        error_status: int
+        model_calls: int = 0
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            self.model_calls += 1
+            if self.model_calls > 1 and self.remaining_failures:
+                self.remaining_failures -= 1
+                raise ServerError(self.error_status, {"error": {"message": "Provider error"}})
+            return super()._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
+
+    model = TimeoutModel(messages=iter([
+        AIMessage(content="", tool_calls=[{
+            "name": "web_search", "args": {"query": "Acme company"}, "id": "search", "type": "tool_call",
+        }]),
+        AIMessage(content="", tool_calls=[{
+            "name": "fetch_page", "args": {"url": "https://acme.com/"}, "id": "account", "type": "tool_call",
+        }]),
+        AIMessage(content="", tool_calls=[{
+            "name": "ContactResearch", "args": fixture.research.model_dump(mode="json"),
+            "id": "result", "type": "tool_call",
+        }]),
+    ]), disable_streaming=True, remaining_failures=failures, error_status=status)
+    model_options = {}
+    def make_model(**kwargs):
+        model_options.update(kwargs)
+        return model
+
+    monkeypatch.setattr(contact_agent, "ChatGoogleGenerativeAI", make_model)
+    monkeypatch.setattr(contact_agent.genai, "Client", lambda **kwargs: SimpleNamespace(
+        models=SimpleNamespace(generate_content=lambda **kwargs: (
+            calls.append("search") or types.GenerateContentResponse(candidates=[
+                types.Candidate(content=types.Content(parts=[types.Part(text="Acme")]))
+            ])
+        ))
+    ))
+    monkeypatch.setattr(contact_agent, "fetch_public_page", lambda url, **kwargs: (url, "Test", fixture.pages[url]))
+    monkeypatch.setattr("langchain.agents.middleware.model_retry.time.sleep", lambda _: None)
+    result = ContactResearchService(
+        contact_agent.ContactDeepAgentProvider(Settings(google_api_key="test", contact_model_timeout=70))
+    ).research(COMMAND)
+
+    assert calls == ["search"]
+    assert model_options["timeout"] == 70
+    assert model_options["max_retries"] == 1
+    if failures == 1 and status == 504:
+        assert result.success, result.messages
+        assert model.model_calls == 4
+    elif status == 503:
+        assert not result.success and "503" in result.messages[0]
+        assert model.model_calls == 2
+    else:
+        assert not result.success
+        assert "timed out after retrying" in result.messages[0]
+        assert "CONTACT_MODEL_TIMEOUT" in result.messages[0]
+        assert model.model_calls == 3
+
+
+def test_contact_model_timeout_configuration(monkeypatch):
+    from account_brief.infra.config import Settings
+
+    monkeypatch.setenv("GOOGLE_API_KEY", "test")
+    monkeypatch.setenv("CONTACT_MODEL_TIMEOUT", "90")
+    assert Settings.from_env().contact_model_timeout == 90
+    monkeypatch.setenv("CONTACT_MODEL_TIMEOUT", "nan")
+    with pytest.raises(ValueError, match="CONTACT_MODEL_TIMEOUT"):
+        Settings.from_env()
+
+
+@pytest.mark.parametrize("with_text", [True, False])
+def test_search_response_with_function_call_is_reported(monkeypatch, with_text, caplog):
+    from google.genai import types
+
+    from account_brief.infra import contact_agent
+    from account_brief.infra.config import Settings
+
+    fixture = draft_with_targets(0)
+    parts = [types.Part(function_call=types.FunctionCall(name="unexpected", args={"secret": "value"}))]
+    if with_text:
+        parts.insert(0, types.Part(text="Results"))
+    response = types.GenerateContentResponse(candidates=[types.Candidate(content=types.Content(parts=parts))])
+    monkeypatch.setattr(contact_agent.genai, "Client", lambda **kwargs: SimpleNamespace(
+        models=SimpleNamespace(generate_content=lambda **kwargs: response)
+    ))
+    monkeypatch.setattr(contact_agent, "ChatGoogleGenerativeAI", lambda **kwargs: object())
+
+    outputs = []
+    def build(**kwargs):
+        search, _ = kwargs["tools"]
+
+        class FakeAgent:
+            def stream(self, *args, **kwargs):
+                outputs.append(search("private query"))
+                yield {"agent": {"structured_response": fixture.research}}
+
+        return FakeAgent()
+
+    monkeypatch.setattr(contact_agent, "create_deep_agent", build)
+    draft = contact_agent.ContactDeepAgentProvider(Settings(google_api_key="test")).research(COMMAND)
+    assert draft.search_successes == int(with_text)
+    assert any("unsupported function call" in warning for warning in draft.warnings)
+    assert "private query" not in str(draft.warnings)
+    assert "secret" not in str(draft.warnings)
+    assert "non-text parts" not in caplog.text
+    if not with_text:
+        assert outputs == ["ERROR: Search returned no usable text or sources."]
