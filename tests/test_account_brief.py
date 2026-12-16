@@ -65,6 +65,13 @@ def test_findings_require_source_url():
             {"topic": "news", "summary": "s", "findings": [{"claim": "c", "evidence": "e", "confidence": "high"}]}
         )
 
+    with pytest.raises(ValidationError):
+        ResearchFindings.model_validate(
+            {"topic": "news", "summary": "s", "findings": [
+                {"claim": "c", "evidence": "e", "source_url": "not a URL", "confidence": "high"}
+            ]}
+        )
+
 
 def test_service_rejects_blank_company():
     result = AccountBriefService(FakeGenerator(GOOD_BRIEF)).generate_brief(GenerateBriefCommand(" "))
@@ -147,3 +154,84 @@ def test_console_exits_on_eof():
         raise EOFError
 
     assert run_console(ChatService(FakeChatAgent()), input_fn=eof, out=io.StringIO(), err=io.StringIO()) == 0
+
+
+def test_chat_checkpoints_research_findings_and_remembers_follow_up(monkeypatch, tmp_path):
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from langchain_core.messages import AIMessage
+    from langchain_core.tools import tool
+    from pydantic import Field
+
+    from account_brief.infra import agent as agent_module
+    from account_brief.infra.config import Settings
+
+    class ToolCallingModel(GenericFakeChatModel):
+        seen_messages: list = Field(default_factory=list)
+
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            self.seen_messages.append(messages)
+            return super()._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
+
+    @tool
+    def unused_tool(query: str) -> str:
+        """Return a stub search result."""
+        return query
+
+    orchestrator = ToolCallingModel(
+        messages=iter([
+            AIMessage(content="", tool_calls=[{
+                "name": "task",
+                "args": {"description": "Research Acme news", "subagent_type": "news-researcher"},
+                "id": "task-1",
+                "type": "tool_call",
+            }]),
+            AIMessage(content="Acme news was researched."),
+            AIMessage(content="The news concerned Acme."),
+        ]),
+        disable_streaming=True,
+    )
+    researcher = ToolCallingModel(
+        messages=iter([
+            AIMessage(content="", tool_calls=[{
+                "name": "ResearchFindings",
+                "args": {
+                    "topic": "news",
+                    "summary": "Acme news",
+                    "findings": [{
+                        "claim": "Acme launched a product",
+                        "evidence": "Company announcement",
+                        "source_url": "https://example.com/news",
+                        "confidence": "high",
+                    }],
+                    "gaps": [],
+                },
+                "id": "findings-1",
+                "type": "tool_call",
+            }]),
+        ]),
+        disable_streaming=True,
+    )
+    settings = Settings(
+        google_api_key="test", orchestrator_model="orchestrator", researcher_model="researcher", runs_dir=tmp_path
+    )
+    monkeypatch.setattr(agent_module, "_model", lambda name, settings: orchestrator if name == "orchestrator" else researcher)
+    monkeypatch.setattr(agent_module, "build_tools", lambda settings: {
+        "web_search": unused_tool, "fetch_page": unused_tool, "detect_tech_stack": unused_tool
+    })
+
+    agent = agent_module.DeepAgentChatAgent(settings)
+    first = agent.send(SendChatMessageCommand("Research Acme"))
+    second = agent.send(SendChatMessageCommand("What was the news about?"))
+
+    assert first.text == "Acme news was researched."
+    assert second.text == "The news concerned Acme."
+    assert any(message.content == "Acme news was researched." for message in orchestrator.seen_messages[-1])
+    assert any(message.content == "What was the news about?" for message in orchestrator.seen_messages[-1])
+    config = {"configurable": {"thread_id": agent._thread_id}}
+    messages = agent._agent.get_state(config).values["messages"]
+    assert any(getattr(message, "content", None) == "Research Acme" for message in messages)
+    task_result = next(message for message in messages if getattr(message, "tool_call_id", None) == "task-1")
+    assert ResearchFindings.model_validate_json(task_result.content).findings[0].source_url.host == "example.com"

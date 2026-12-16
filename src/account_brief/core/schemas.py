@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl, field_serializer
 
 Confidence = Literal["high", "medium", "low"]
 
@@ -15,6 +15,10 @@ class Finding(BaseModel):
     source_url: HttpUrl = Field(description="URL where the evidence was seen.")
     date: str | None = Field(default=None, description="Publication/observation date (YYYY-MM-DD) if known.")
     confidence: Confidence = Field(description="How strongly the evidence supports the claim.")
+
+    @field_serializer("source_url")
+    def serialize_source_url(self, url: HttpUrl) -> str:
+        return str(url)
 
 
 class ResearchFindings(BaseModel):
