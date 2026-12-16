@@ -84,6 +84,42 @@ def test_account_resolution_and_search_failure_are_not_empty_success():
     assert not run(draft).success
 
 
+def _account_failure(mutate):
+    draft = draft_with_targets()
+    mutate(draft)
+    result = run(draft)
+    assert not result.success and result.value is None
+    return result.messages[0]
+
+
+def test_account_verification_failures_name_the_failed_check():
+    assert "resolved domain 'wrong.com'" in _account_failure(
+        lambda d: setattr(d.research.account, "domain", "wrong.com")
+    )
+    assert "resolved company name 'Other Co'" in _account_failure(
+        lambda d: setattr(d.research.account, "name", "Other Co")
+    )
+    assert "not found in the fetched page" in _account_failure(
+        lambda d: setattr(d.research.account.evidence[0], "quote", "A completely invented quotation")
+    )
+    def off_domain(draft):
+        url = "https://news.example.org/acme"
+        draft.pages[url] = draft.pages["https://acme.com/"]
+        draft.research.sources.append(ContactSource.model_validate({
+            "id": "news", "url": url, "title": "News", "published": None,
+            "observed": datetime.now(timezone.utc).date().isoformat(),
+        }))
+        draft.research.account.evidence[0].source_id = "news"
+
+    assert "no quote containing 'Acme'" in _account_failure(off_domain)
+
+
+def test_account_domain_match_ignores_www_prefix():
+    draft = draft_with_targets()
+    draft.research.account.domain = "www.acme.com"
+    assert run(draft).success
+
+
 def test_agent_can_request_service_clarification_without_search():
     draft = draft_with_targets(0)
     draft.search_successes = 0
@@ -102,6 +138,22 @@ def test_candidate_evidence_freshness_and_quotes_are_checked():
     assert [target.name for target in result.value.targets] == ["Person 2"]
     assert sum("Excluded" in gap for gap in result.value.gaps) == 2
     assert any("Only 1" in gap for gap in result.value.gaps)
+
+
+def test_unsupported_publication_dates_are_treated_as_unknown():
+    today = datetime.now(timezone.utc).date()
+    draft = draft_with_targets()
+    draft.research.sources[0].published = today - timedelta(days=1)
+    draft.research.sources[1].published = today + timedelta(days=1)
+
+    result = run(draft)
+
+    assert result.success and result.value.status == "partial"
+    assert not result.value.targets
+    sources = {source.id: source for source in result.value.sources}
+    assert sources["account"].published is None
+    assert any("account" in warning for warning in result.value.warnings)
+    assert any("p0" in warning for warning in result.value.warnings)
 
 
 def test_undated_profile_requires_recent_independent_corroboration():
@@ -127,6 +179,15 @@ def test_unknown_reference_and_unfetched_source_cannot_validate():
     draft = draft_with_targets()
     draft.pages.pop("https://acme.com/people/0")
     assert not run(draft).success
+
+
+@pytest.mark.parametrize("invalid_id", ["bad id", "account"])
+def test_invalid_or_duplicate_source_ids_never_publish(invalid_id):
+    draft = draft_with_targets()
+    draft.research.sources[1].id = invalid_id
+    result = run(draft)
+    assert not result.success and result.value is None
+    assert "source IDs" in result.messages[0]
 
 
 def test_ambiguous_names_and_duplicate_records():
@@ -310,7 +371,7 @@ def test_adapter_uses_fetched_pages_and_records_search_failure(monkeypatch):
     assert not ContactResearchService(provider).research(COMMAND).success
 
 
-def test_real_agent_tool_and_structured_response_path(monkeypatch):
+def test_provider_native_structured_response_with_agent_tools(monkeypatch):
     from google.genai import types
     from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
     from langchain_core.messages import AIMessage
@@ -332,8 +393,8 @@ def test_real_agent_tool_and_structured_response_path(monkeypatch):
         call("web_search", {"query": "Acme company"}, "search"),
         call("fetch_page", {"url": "https://acme.com/"}, "account"),
         call("fetch_page", {"url": "https://acme.com/people/0"}, "person"),
-        call("ContactResearch", fixture.research.model_dump(mode="json"), "result"),
-    ]), disable_streaming=True)
+        AIMessage(content=json.dumps(fixture.research.model_dump(mode="json"))),
+    ]), disable_streaming=True, profile={"structured_output": True})
     monkeypatch.setattr(contact_agent, "ChatGoogleGenerativeAI", lambda **kwargs: model)
     monkeypatch.setattr(contact_agent.genai, "Client", lambda **kwargs: SimpleNamespace(
         models=SimpleNamespace(generate_content=lambda **kwargs: types.GenerateContentResponse(candidates=[

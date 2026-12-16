@@ -62,6 +62,7 @@ Reports contain personal data: keep them private and delete each `runs/contacts-
 and within 30 days by default. Deletion is manual; no automatic retention job is included.
 The contact reasoning model retries a timed-out model call once; a repeated timeout fails without producing a report.
 `CONTACT_MODEL_TIMEOUT` controls its per-attempt timeout independently of the page and search `HTTP_TIMEOUT`.
+Gemini uses provider-native structured output when available; source IDs and evidence are checked before a report is written. Unsupported publication dates are treated as unknown, never as proof of freshness. If account verification fails, the error names the failed check (company name, domain, or quote evidence) instead of a generic message; a leading `www.` is ignored when comparing domains.
 
 Each run writes to `runs/<company>-<timestamp>/`:
 

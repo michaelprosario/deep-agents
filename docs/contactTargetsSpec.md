@@ -54,6 +54,8 @@ Follow the existing Clean Architecture boundaries:
 
 The implementation uses `create_deep_agent` with narrow search/fetch tools and a structured response. Deterministic application code checks quoted text, source references, dates, candidate consistency and output limits; it does not prove semantic correctness or completeness. The agent proposes relevance order, and the service prioritizes role diversity when selecting up to five candidates. The locked Deep Agents version supports `response_format`.
 
+Each source ID must contain 1–32 ASCII letters, digits, hyphens or underscores; IDs must be unique and evidence references must match. Gemini's provider-native structured output is preferred when supported. Deterministic report validation rejects duplicate IDs and unsupported evidence; publication dates absent from the fetched text or in the future are downgraded to unknown and surfaced as a warning, so they cannot establish freshness. Account verification failures report the specific failed check (name mismatch, domain mismatch, quote not found in the fetched page, or no name quote from a page on the account domain); a leading `www.` is ignored when comparing domains.
+
 Search uses Gemini with Google Search grounding and returns a synthesized answer plus source URLs, not a conventional profile index. These are discovery leads, not evidence. The contact tool uses a separate public-page fetcher: it checks robots rules, resolves and pins a public IP for each request, validates each redirect, and bounds response size and fetch time. It does not change the existing account-brief fetcher. A site may block retrieval, including grounding redirect URLs; failures are reported.
 
 ## Privacy, access and operational constraints

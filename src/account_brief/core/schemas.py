@@ -40,7 +40,10 @@ class ContactEvidence(BaseModel):
 
 
 class ContactSource(BaseModel):
-    id: str
+    id: str = Field(
+        min_length=1, max_length=32, pattern=r"^[A-Za-z0-9_-]+$",
+        description="Unique source ID, 1-32 ASCII letters, numbers, underscores, or hyphens.",
+    )
     url: HttpUrl
     title: str
     published: date | None = Field(description="Publication date if explicitly shown in the source; otherwise null.")

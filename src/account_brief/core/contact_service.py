@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 from .commands import ResearchContactsCommand
 from .ports import ContactResearchDraft, ContactResearchProvider, ProgressCallback
 from .results import AppResult
-from .schemas import ContactEvidence, ContactReport, ContactSource, ContactTarget
+from .schemas import ContactAccount, ContactEvidence, ContactReport, ContactSource, ContactTarget
 
 
 def _normalize(value: str) -> str:
@@ -41,6 +41,33 @@ def _evidence_valid(evidence: list[ContactEvidence], sources: dict[str, ContactS
         and _contains(pages[str(sources[item.source_id].url)], item.quote)
         for item in evidence
     )
+
+
+def _bare_domain(value: str) -> str:
+    domain = value.strip().lower().rstrip(".")
+    return domain.removeprefix("www.")
+
+
+def _account_error(
+    command: ResearchContactsCommand, account: ContactAccount, sources: dict[str, ContactSource], pages: dict[str, str]
+) -> str | None:
+    if not account.name.strip() or not account.domain.strip():
+        return "the research result did not include a company name and domain."
+    if ResearchContactsCommand(command.company, command.services, account.domain).validate():
+        return "the resolved domain is not a valid hostname."
+    if not _company_name_matches(command.company, account.name):
+        return f"the resolved company name '{account.name}' does not match '{command.company}'."
+    if command.domain and _bare_domain(account.domain) != _bare_domain(command.domain):
+        return f"the resolved domain '{account.domain}' does not match the supplied domain '{command.domain}'."
+    if not _evidence_valid(account.evidence, sources, pages):
+        return "an account evidence quote was not found in the fetched page it cites."
+    if not any(
+        _host_matches(str(sources[item.source_id].url), _bare_domain(account.domain))
+        and _contains(item.quote, account.name)
+        for item in account.evidence
+    ):
+        return f"no quote containing '{account.name}' came from a fetched page on {account.domain}."
+    return None
 
 
 def _current_affiliation(
@@ -82,27 +109,21 @@ def _validate_report(command: ResearchContactsCommand, draft: ContactResearchDra
     if len(sources) != len(research.sources) or any(not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", key) for key in sources):
         return AppResult.fail("Invalid research result: source IDs must be unique and use letters, numbers, - or _ .")
     today = datetime.now(timezone.utc).date()
-    for source in research.sources:
+    warnings = list(draft.warnings)
+    for source_id, source in list(sources.items()):
         text = draft.pages.get(str(source.url))
         if not text or source.observed != today:
             return AppResult.fail(f"Invalid research result: source {source.id} was not fetched in this run.")
         if source.published and (source.published > today or source.published.isoformat() not in text):
-            return AppResult.fail(f"Invalid research result: source {source.id} has an unsupported publication date.")
+            warnings.append(
+                f"Source {source.id} had an unsupported publication date; it was treated as unknown."
+            )
+            sources[source_id] = source.model_copy(update={"published": None})
 
     account = research.account
-    if (
-        not account.name.strip() or not account.domain.strip()
-        or bool(ResearchContactsCommand(command.company, command.services, account.domain).validate())
-        or not _company_name_matches(command.company, account.name)
-        or command.domain and account.domain.lower() != command.domain.lower()
-        or not _evidence_valid(account.evidence, sources, draft.pages)
-        or not any(
-            _host_matches(str(sources[item.source_id].url), account.domain)
-            and _contains(item.quote, account.name)
-            for item in account.evidence
-        )
-    ):
-        return AppResult.fail("Could not verify the account and its domain; provide a domain or clarify the company.")
+    account_error = _account_error(command, account, sources, draft.pages)
+    if account_error:
+        return AppResult.fail(f"Could not verify the account: {account_error}")
     if not research.role_recommendations:
         return AppResult.fail("Invalid research result: no role recommendations were provided.")
     for role in research.role_recommendations:
@@ -113,7 +134,6 @@ def _validate_report(command: ResearchContactsCommand, draft: ContactResearchDra
         if role.evidence and not _evidence_valid(role.evidence, sources, draft.pages):
             return AppResult.fail("Invalid research result: a role recommendation has unsupported evidence.")
 
-    warnings = list(draft.warnings)
     gaps = list(research.gaps)
     eligible: list[ContactTarget] = []
     seen: dict[str, tuple[str, str, str]] = {}
@@ -175,7 +195,7 @@ def _validate_report(command: ResearchContactsCommand, draft: ContactResearchDra
         ))
     report = ContactReport(
         account=account, role_recommendations=research.role_recommendations, targets=ranked,
-        gaps=gaps, sources=[source for source in research.sources if source.id in used], services=command.services,
+        gaps=gaps, sources=[source for source in sources.values() if source.id in used], services=command.services,
         researched_at=datetime.now(timezone.utc), status="partial" if warnings else "complete", warnings=warnings,
     )
     return AppResult.ok(report)
