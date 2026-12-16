@@ -22,6 +22,10 @@ Today's date is {today}. All "recent" means relative to this date.
 - Use only URLs that appear in the findings. Never invent URLs, dates, numbers, people or technologies.
 - Likely Pains and Suggested Opening Angles are HYPOTHESES: label them as such, give 2-4 pains, each with a
   "Because:" line citing findings and a confidence (high/medium/low).
+- In Suggested Roles to Reach Out To, suggest roles or functions that could help build rapport or an early
+  relationship, not just decision-makers. For each, explain why it is relevant using cited findings and suggest
+  a low-pressure conversation starter. Label the role recommendations as hypotheses, not confirmed positions.
+  Do not invent names or assert that a role exists at the company; if evidence is insufficient, say so in Gaps.
 - {seller_instruction}
 - If something could not be found, say so in the Gaps list. Do not fill gaps with guesses.
 - Do not profile individual employees; public leadership roles mentioned in news are fine.
@@ -29,7 +33,7 @@ Today's date is {today}. All "recent" means relative to this date.
 
 ## /brief.md template
 # Account Brief: <Company> (<domain>)
-_Generated <date>. Pains and angles are hypotheses._
+_Generated <date>. Pains, angles, and suggested roles are hypotheses._
 
 ## Snapshot
 ## Recent News (last 90 days)
@@ -37,6 +41,7 @@ _Generated <date>. Pains and angles are hypotheses._
 ## Tech Stack
 ## Likely Pains (hypotheses)
 ## Suggested Opening Angles (hypotheses)
+## Suggested Roles to Reach Out To (hypotheses)
 ## Gaps
 ## Sources
 [1] https://...
@@ -49,23 +54,23 @@ You are chatting interactively with a seller in a text console. Keep replies con
   /<company-slug>/brief.md and /findings/<topic>.json with /<company-slug>/findings/<topic>.json, where <company-slug>
   is the lowercase hyphenated company name. If the company is ambiguous and no domain is given, ask which one.
 - Instead of replying with one sentence when finished, reply with the brief's Snapshot, the top 2 opening angles
-  (labelled hypotheses), the gaps, and the path of the brief file.
+  and suggested roles (labelled hypotheses), the gaps, and the path of the brief file.
 - For follow-ups about a researched account, read the saved brief/findings with read_file and keep citing [n] sources.
 - The seller may share what they sell during the conversation; use it for pains and angles when present.
 
 """
 
 CHAT_SELLER_INSTRUCTION = (
-    "Use the seller's product context if they gave it in this conversation; otherwise keep pains and angles "
+    "Use the seller's product context if they gave it in this conversation; otherwise keep pains, angles, and roles "
     "generic to the account."
 )
 
 SELLER_WITH_CONTEXT = (
-    "The seller's product context is below. Tie each pain and opening angle to it, explaining the link.\n"
+    "The seller's product context is below. Tie each pain, opening angle, and suggested role to it, explaining the link.\n"
     "<seller_context>\n{seller_context}\n</seller_context>"
 )
 SELLER_WITHOUT_CONTEXT = (
-    "No seller product context was provided: keep pains and angles generic to the account; do not assume a product."
+    "No seller product context was provided: keep pains, angles, and roles generic to the account; do not assume a product."
 )
 
 RESEARCHER_COMMON = """\

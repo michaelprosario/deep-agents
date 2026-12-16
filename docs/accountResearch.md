@@ -7,9 +7,9 @@
 ## 1. What "done" means (acceptance criteria)
 
 1. Given a company name (and optionally its domain), the agent produces a brief in under ~5 minutes.
-2. The brief has these sections: **Snapshot**, **Recent News (last 90 days)**, **Hiring Signals**, **Tech Stack**, **Likely Pains**, **Suggested Opening Angles**, and **Sources**.
-3. **Every factual claim cites a source** (`[n]` → URL). Pains and angles are clearly labeled as *hypotheses* and point to the evidence behind them.
-4. If the seller provides their own product context, pains and angles are tied to it. Without it, they stay generic to the account.
+2. The brief has these sections: **Snapshot**, **Recent News (last 90 days)**, **Hiring Signals**, **Tech Stack**, **Likely Pains**, **Suggested Opening Angles**, **Suggested Roles to Reach Out To**, **Gaps**, and **Sources**.
+3. **Every factual claim cites a source** (`[n]` → URL). Pains, angles, and suggested roles are clearly labeled as *hypotheses* and point to the evidence behind them.
+4. If the seller provides their own product context, pains, angles, and roles are tied to it. Without it, they stay generic to the account.
 5. The agent says when it couldn't find something (a "Gaps" list) instead of making it up.
 6. Output: `brief.md` (for people) and `findings/*.json` (for downstream tools such as CRM sync or an email drafter).
 
@@ -57,6 +57,7 @@
 
 - **Citations are enforced in two places:** the subagents' structured schema needs `source_url` on every finding, and a post-run check flags a brief that has no `[n]` markers or no Sources section.
 - **Pains are inferred, not stated as fact.** The prompt asks for 2–4 pain hypotheses, each with a "because" that points to findings, and a confidence level.
+- **Roles are suggestions, not verified positions.** Each recommendation explains its relevance using cited findings and offers a low-pressure conversation starter to build an early relationship. Do not invent names or assert that a suggested role exists; note insufficient evidence in Gaps.
 
 - **Recency:** news searches use `topic="news"` with `time_range="month"`/`"year"`. The orchestrator is told today's date.
 - **Disambiguation first:** the orchestrator confirms the company's domain before it delegates. This avoids "researched the wrong Acme" failures.

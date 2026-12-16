@@ -43,7 +43,9 @@ With Docker: `docker compose run --rm account-brief-chat`
 Each run writes to `runs/<company>-<timestamp>/`:
 
 - `brief.md` – Snapshot, Recent News (90 days), Hiring Signals, Tech Stack, Likely Pains, Suggested Opening Angles,
-  Gaps, Sources. Every claim cites `[n]` → URL; pains and angles are labelled hypotheses.
+  Suggested Roles to Reach Out To, Gaps, Sources. Role recommendations include evidence-backed rationale and
+  low-pressure conversation starters for building relationships. Every claim cites `[n]` → URL; pains, angles, and
+  suggested roles are labelled hypotheses, not confirmed positions.
 - `findings/news.json`, `hiring.json`, `tech_stack.json` – structured findings (claim, evidence, `source_url`, date,
   confidence) for downstream tools such as CRM sync or an email drafter.
 
