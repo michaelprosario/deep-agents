@@ -9,6 +9,7 @@ REQUIRED_SECTIONS = (
     "Tech Stack",
     "Likely Pains",
     "Suggested Opening Angles",
+    "Suggested Roles to Reach Out To",
     "Sources",
 )
 

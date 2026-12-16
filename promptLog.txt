@@ -4,3 +4,7 @@
     - the research process feels a bit longer
     - any ideas to optimize?
     - document in docs/accountBriefAgentImprovements.md
+
+12/16
+
+- enhance the account brief agent.  A brief should report suggestions for roles to reach out to build rapport or early relationship
